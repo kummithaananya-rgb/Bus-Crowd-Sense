@@ -1,0 +1,6 @@
+{
+  "name": "CrowdSense",
+  "description": "Smart College Bus Crowd Prediction & Route Recommendation System for checking bus occupancy, predicting upcoming crowd levels, and finding less crowded routes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
