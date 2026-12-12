@@ -13,7 +13,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { useTransport } from '../context/TransportContext';
+import { isAdminOnlyPage, useTransport } from '../context/TransportContext';
 import { PageId } from '../types/transport';
 
 interface NavItem {
@@ -44,7 +44,7 @@ const PAGE_TITLES: Record<PageId, { title: string; subtitle: string }> = {
   },
   prediction: {
     title: 'Crowd Prediction',
-    subtitle: 'Forecast upcoming occupancy from 7-day simulated historical patterns',
+    subtitle: 'Heuristic forecast using stored passenger counts and matching historical records',
   },
   recommendation: {
     title: 'Smart Bus Recommendation',
@@ -69,6 +69,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const pageMeta = PAGE_TITLES[activePage];
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => role === 'admin' || !isAdminOnlyPage(item.id)
+  );
+  const studentNavItems = visibleNavItems.filter((item) => item.group === 'student');
+  const operationsNavItems = visibleNavItems.filter((item) => item.group === 'admin');
 
   const handleSelectPage = (page: PageId) => {
     setActivePage(page);
@@ -76,10 +81,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const renderSidebarContent = () => (
-    <div className="flex h-full flex-col justify-between bg-[#FCF9F4] border-r border-[#E4DDD0]">
-      <div>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[#FCF9F4] border-r border-[#E4DDD0]">
+      <div className="flex min-h-0 flex-1 flex-col">
         {/* Brand Header */}
-        <div className="flex items-center justify-between px-5 py-5 border-b border-[#E4DDD0]">
+        <div className="flex shrink-0 items-center justify-between px-5 py-5 border-b border-[#E4DDD0]">
           <button
             type="button"
             onClick={() => handleSelectPage(role === 'admin' ? 'analytics' : 'dashboard')}
@@ -106,7 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Role Switch */}
-        <div className="px-4 pt-4 pb-2">
+        <div className="shrink-0 px-4 pt-4 pb-2">
           <div className="text-[11px] font-medium text-[#6B665E] mb-1.5 px-1">
             Demonstration View
           </div>
@@ -143,13 +148,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Navigation Links */}
-        <nav className="px-3 py-3 space-y-5" aria-label="Primary Navigation">
+        <nav
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-5"
+          aria-label="Primary Navigation"
+        >
           <div>
             <div className="px-3 pb-1.5 text-[11px] font-semibold text-[#7A746A]">
               Student & Prediction
             </div>
             <ul className="space-y-1">
-              {NAV_ITEMS.filter((i) => i.group === 'student').map((item) => {
+              {studentNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = activePage === item.id;
                 return (
@@ -176,12 +184,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </ul>
           </div>
 
-          <div>
-            <div className="px-3 pb-1.5 text-[11px] font-semibold text-[#7A746A]">
-              Operations & Alerts
-            </div>
-            <ul className="space-y-1">
-              {NAV_ITEMS.filter((i) => i.group === 'admin').map((item) => {
+          {operationsNavItems.length > 0 && (
+            <div>
+              <div className="px-3 pb-1.5 text-[11px] font-semibold text-[#7A746A]">
+                {role === 'admin' ? 'Operations & Alerts' : 'Alerts'}
+              </div>
+              <ul className="space-y-1">
+                {operationsNavItems.map((item) => {
                 const Icon = item.icon;
                 const active = activePage === item.id;
                 return (
@@ -212,16 +221,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </li>
                 );
               })}
-            </ul>
-          </div>
+              </ul>
+            </div>
+          )}
         </nav>
       </div>
 
       {/* Honest Academic Demo Notice */}
-      <div className="p-4 border-t border-[#E4DDD0]">
+      <div className="shrink-0 p-4 border-t border-[#E4DDD0]">
         <div className="rounded-lg bg-[#F6F1E8] border border-[#E4DDD0] p-3 text-xs text-[#5E5A53] leading-relaxed">
-          <div className="font-semibold text-[#343434] mb-0.5">Demo Dataset Mode</div>
-          Using local sample data. Prepared for FastAPI, MySQL &amp; Scikit-learn integration.
+          <div className="font-semibold text-[#343434] mb-0.5">Backend Data Mode</div>
+          Fleet data, alerts, and edits use FastAPI and are stored in the backend. Predictions are
+          simulated heuristics, not trained ML; live sensors are not connected.
         </div>
       </div>
     </div>

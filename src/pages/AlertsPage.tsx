@@ -12,9 +12,49 @@ import { useTransport } from '../context/TransportContext';
 import { AlertKind } from '../types/transport';
 
 export function AlertsPage() {
-  const { alerts, unreadAlertCount, markAlertRead, markAllAlertsRead, routes, jumpToRecommendation } =
-    useTransport();
+  const {
+    alerts,
+    unreadAlertCount,
+    markAlertRead,
+    markAllAlertsRead,
+    routes,
+    jumpToRecommendation,
+    isLoadingAlerts,
+    alertLoadError,
+    reloadAlerts,
+  } = useTransport();
   const [filterKind, setFilterKind] = useState<'ALL' | 'UNREAD' | AlertKind>('ALL');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingAlertIds, setPendingAlertIds] = useState<string[]>([]);
+  const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
+
+  const handleMarkAlertRead = async (alertId: string) => {
+    setActionError(null);
+    setPendingAlertIds((previous) => [...previous, alertId]);
+    try {
+      await markAlertRead(alertId);
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Unable to mark this alert as read.'
+      );
+    } finally {
+      setPendingAlertIds((previous) => previous.filter((id) => id !== alertId));
+    }
+  };
+
+  const handleMarkAllAlertsRead = async () => {
+    setActionError(null);
+    setIsMarkingAllRead(true);
+    try {
+      await markAllAlertsRead();
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Unable to mark all alerts as read.'
+      );
+    } finally {
+      setIsMarkingAllRead(false);
+    }
+  };
 
   const routeIdByName = useMemo(
     () => new Map(routes.map((r) => [r.name, r.id])),
@@ -36,8 +76,8 @@ export function AlertsPage() {
         <Info className="h-4 w-4 shrink-0 mt-0.5 text-[#4B8580]" aria-hidden="true" />
         <div>
           <span className="font-semibold text-[#343434]">In-App Demo Notifications:</span> Alerts
-          update automatically from fleet passenger counts inside this demonstration (no external SMS
-          or push notification service is connected).
+          are derived by the backend from fleet passenger counts. No external SMS or push
+          notification service is connected.
         </div>
       </div>
 
@@ -57,11 +97,12 @@ export function AlertsPage() {
           {unreadAlertCount > 0 && (
             <button
               type="button"
-              onClick={markAllAlertsRead}
+              onClick={() => void handleMarkAllAlertsRead()}
+              disabled={isMarkingAllRead || pendingAlertIds.length > 0}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] px-3.5 py-2 text-xs font-medium text-[#343434] hover:bg-[#EFE9DC] whitespace-nowrap shrink-0"
             >
               <CheckCheck className="h-4 w-4 text-[#4B8580]" />
-              <span>Mark All Read ({unreadAlertCount})</span>
+              <span>{isMarkingAllRead ? 'Marking All Read...' : `Mark All Read (${unreadAlertCount})`}</span>
             </button>
           )}
         </div>
@@ -90,8 +131,50 @@ export function AlertsPage() {
         </div>
       </section>
 
+      {alertLoadError && (
+        <section
+          role="alert"
+          className="rounded-xl border border-[#EAB5B5] bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-sm text-[#A62626]">{alertLoadError}</p>
+          <button
+            type="button"
+            onClick={() => void reloadAlerts()}
+            className="rounded-lg bg-[#4B8580] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#3B6B67]"
+          >
+            Retry loading alerts
+          </button>
+        </section>
+      )}
+
+      {actionError && (
+        <section
+          role="alert"
+          className="rounded-xl border border-[#EAB5B5] bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-sm text-[#A62626]">{actionError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setActionError(null);
+              void reloadAlerts();
+            }}
+            className="rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] px-3.5 py-2 text-sm font-medium text-[#343434] hover:bg-[#EFE9DC]"
+          >
+            Refresh alerts
+          </button>
+        </section>
+      )}
+
       {/* Alert List */}
-      {filteredAlerts.length === 0 ? (
+      {isLoadingAlerts ? (
+        <section
+          role="status"
+          className="rounded-xl border border-[#E4DDD0] bg-white p-10 text-center text-sm text-[#6B665E]"
+        >
+          Loading active alerts...
+        </section>
+      ) : alertLoadError ? null : filteredAlerts.length === 0 ? (
         <section className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center space-y-2">
           <Bell className="h-6 w-6 text-[#7A746A] mx-auto" />
           <div className="text-sm font-semibold text-[#343434]">No matching notifications</div>
@@ -167,10 +250,11 @@ export function AlertsPage() {
                     {!alert.read && (
                       <button
                         type="button"
-                        onClick={() => markAlertRead(alert.id)}
+                        onClick={() => void handleMarkAlertRead(alert.id)}
+                        disabled={pendingAlertIds.includes(alert.id) || isMarkingAllRead}
                         className="rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] px-3 py-1.5 text-xs font-medium text-[#4F4B45] hover:bg-[#EFE9DC] whitespace-nowrap"
                       >
-                        Mark Read
+                        {pendingAlertIds.includes(alert.id) ? 'Marking...' : 'Mark Read'}
                       </button>
                     )}
                   </div>

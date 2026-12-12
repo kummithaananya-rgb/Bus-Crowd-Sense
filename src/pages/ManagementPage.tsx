@@ -26,6 +26,7 @@ export function ManagementPage() {
     deleteBus,
     addRoute,
     editRoute,
+    deleteRoute,
     resetDemoData,
   } = useTransport();
 
@@ -33,7 +34,13 @@ export function ManagementPage() {
   const [showBusForm, setShowBusForm] = useState(false);
   const [editingBusId, setEditingBusId] = useState<string | null>(null);
   const [confirmDeleteBusId, setConfirmDeleteBusId] = useState<string | null>(null);
+  const [confirmDeleteRouteId, setConfirmDeleteRouteId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [isSavingBus, setIsSavingBus] = useState(false);
+  const [isSavingRoute, setIsSavingRoute] = useState(false);
+  const [deletingBusId, setDeletingBusId] = useState<string | null>(null);
+  const [deletingRouteId, setDeletingRouteId] = useState<string | null>(null);
+  const [operationError, setOperationError] = useState<string | null>(null);
 
   // Bus form state
   const [busNumber, setBusNumber] = useState('');
@@ -67,7 +74,7 @@ export function ManagementPage() {
     setBusCapacity('50');
     setBusPassengers('15');
     setBusDriver('');
-    setBusReg('KA-01-F-');
+    setBusReg('');
     setBusError(null);
     setShowBusForm(true);
   };
@@ -85,7 +92,7 @@ export function ManagementPage() {
     setShowBusForm(true);
   };
 
-  const handleSaveBus = (e: React.FormEvent) => {
+  const handleSaveBus = async (e: React.FormEvent) => {
     e.preventDefault();
     const cap = Number(busCapacity);
     const pax = Number(busPassengers);
@@ -98,6 +105,14 @@ export function ManagementPage() {
       setBusError('Please select a route.');
       return;
     }
+    if (!busDriver.trim()) {
+      setBusError('Driver name is required.');
+      return;
+    }
+    if (!busReg.trim()) {
+      setBusError('Vehicle registration is required.');
+      return;
+    }
     if (!Number.isInteger(cap) || cap < 10 || cap > 100) {
       setBusError('Seating capacity must be a whole number between 10 and 100.');
       return;
@@ -107,30 +122,31 @@ export function ManagementPage() {
       return;
     }
 
-    if (editingBusId) {
-      editBus(editingBusId, {
+    setIsSavingBus(true);
+    setBusError(null);
+    try {
+      const payload = {
         busNumber: busNumber.trim(),
         routeId: busRouteId,
         departureTime: busDeparture,
         capacity: cap,
         currentPassengers: pax,
-        driverName: busDriver.trim() || 'Assigned Driver',
-        vehicleRegistration: busReg.trim() || 'KA-01-F-0000',
-      });
-    } else {
-      addBus({
-        busNumber: busNumber.trim(),
-        routeId: busRouteId,
-        departureTime: busDeparture,
-        capacity: cap,
-        currentPassengers: pax,
-        driverName: busDriver.trim() || 'Assigned Driver',
-        vehicleRegistration: busReg.trim() || 'KA-01-F-0000',
-      });
-    }
+        driverName: busDriver.trim(),
+        vehicleRegistration: busReg.trim(),
+      };
+      if (editingBusId) {
+        await editBus(editingBusId, payload);
+      } else {
+        await addBus(payload);
+      }
 
-    setShowBusForm(false);
-    setEditingBusId(null);
+      setShowBusForm(false);
+      setEditingBusId(null);
+    } catch (error) {
+      setBusError(error instanceof Error ? error.message : 'Unable to save this bus.');
+    } finally {
+      setIsSavingBus(false);
+    }
   };
 
   const openNewRouteForm = () => {
@@ -159,7 +175,7 @@ export function ManagementPage() {
     setShowRouteForm(true);
   };
 
-  const handleSaveRoute = (e: React.FormEvent) => {
+  const handleSaveRoute = async (e: React.FormEvent) => {
     e.preventDefault();
     const dist = Number(routeDistance);
     const mins = Number(routeMinutes);
@@ -168,8 +184,20 @@ export function ManagementPage() {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    if (!routeName.trim() || !routeDest.trim()) {
-      setRouteError('Route name and destination are required.');
+    if (!routeCode.trim()) {
+      setRouteError('Route code is required.');
+      return;
+    }
+    if (!routeName.trim()) {
+      setRouteError('Route name is required.');
+      return;
+    }
+    if (!routeOrigin.trim()) {
+      setRouteError('Route origin is required.');
+      return;
+    }
+    if (!routeDest.trim()) {
+      setRouteError('Route destination is required.');
       return;
     }
     if (stopsList.length === 0) {
@@ -181,31 +209,57 @@ export function ManagementPage() {
       return;
     }
 
-    if (editingRouteId) {
-      editRoute(editingRouteId, {
-        code: routeCode.trim() || 'R-XX',
+    setIsSavingRoute(true);
+    setRouteError(null);
+    try {
+      const routeFields = {
+        code: routeCode.trim(),
         name: routeName.trim(),
-        origin: routeOrigin.trim() || 'College Main Campus',
+        origin: routeOrigin.trim(),
         destination: routeDest.trim(),
         stops: stopsList,
         distanceKm: dist,
         estimatedMinutes: Math.round(mins),
-      });
-    } else {
-      addRoute({
-        code: routeCode.trim() || `R-0${routes.length + 1}`,
-        name: routeName.trim(),
-        origin: routeOrigin.trim() || 'College Main Campus',
-        destination: routeDest.trim(),
-        stops: stopsList,
-        distanceKm: dist,
-        estimatedMinutes: Math.round(mins),
-        active: true,
-      });
-    }
+      };
+      if (editingRouteId) {
+        await editRoute(editingRouteId, routeFields);
+      } else {
+        await addRoute({ ...routeFields, active: true });
+      }
 
-    setShowRouteForm(false);
-    setEditingRouteId(null);
+      setShowRouteForm(false);
+      setEditingRouteId(null);
+    } catch (error) {
+      setRouteError(error instanceof Error ? error.message : 'Unable to save this route.');
+    } finally {
+      setIsSavingRoute(false);
+    }
+  };
+
+  const handleDeleteBus = async (busId: string) => {
+    setOperationError(null);
+    setDeletingBusId(busId);
+    try {
+      await deleteBus(busId);
+      setConfirmDeleteBusId(null);
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to delete this bus.');
+    } finally {
+      setDeletingBusId(null);
+    }
+  };
+
+  const handleDeleteRoute = async (routeId: string) => {
+    setOperationError(null);
+    setDeletingRouteId(routeId);
+    try {
+      await deleteRoute(routeId);
+      setConfirmDeleteRouteId(null);
+    } catch (error) {
+      setOperationError(error instanceof Error ? error.message : 'Unable to delete this route.');
+    } finally {
+      setDeletingRouteId(null);
+    }
   };
 
   const isAdmin = role === 'admin';
@@ -217,7 +271,7 @@ export function ManagementPage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs font-medium text-[#4B8580]">
-              Local Storage Persistence · Ready for MySQL + FastAPI CRUD
+              FastAPI + MySQL CRUD · Demo reset remains local-only
             </div>
             <h2 className="font-display text-lg font-semibold text-[#343434]">
               Bus &amp; Route Configuration
@@ -244,7 +298,9 @@ export function ManagementPage() {
               <>
                 {confirmReset ? (
                   <div className="inline-flex items-center gap-2 rounded-lg border border-[#EAB5B5] bg-[#FCE8E8] px-3 py-1.5 text-xs">
-                    <span className="text-[#A62626] font-medium">Restore sample fleet?</span>
+                    <span className="text-[#A62626] font-medium">
+                      Restore local sample view? Database will not change.
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
@@ -318,6 +374,23 @@ export function ManagementPage() {
         </div>
       </section>
 
+      {operationError && (
+        <section
+          role="alert"
+          className="rounded-xl border border-[#EAB5B5] bg-white p-4 flex items-center justify-between gap-3"
+        >
+          <p className="text-sm text-[#A62626]">{operationError}</p>
+          <button
+            type="button"
+            onClick={() => setOperationError(null)}
+            className="rounded-md p-1 text-[#6B665E] hover:bg-[#FAF6EE]"
+            aria-label="Dismiss operation error"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </section>
+      )}
+
       {/* Bus Add / Edit Form */}
       {isAdmin && showBusForm && activeTab === 'buses' && (
         <section className="rounded-xl border border-[#4B8580] bg-white p-5 space-y-4">
@@ -328,6 +401,7 @@ export function ManagementPage() {
             <button
               type="button"
               onClick={() => setShowBusForm(false)}
+              disabled={isSavingBus}
               className="rounded-md p-1 text-[#6B665E] hover:bg-[#FAF6EE]"
               aria-label="Close bus form"
             >
@@ -454,10 +528,13 @@ export function ManagementPage() {
               </button>
               <button
                 type="submit"
+                disabled={isSavingBus}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#4B8580] px-4 py-2 text-xs font-medium text-white hover:bg-[#3B6B67]"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>{editingBusId ? 'Save Changes' : 'Create Bus'}</span>
+                <span>
+                  {isSavingBus ? 'Saving...' : editingBusId ? 'Save Changes' : 'Create Bus'}
+                </span>
               </button>
             </div>
           </form>
@@ -474,6 +551,7 @@ export function ManagementPage() {
             <button
               type="button"
               onClick={() => setShowRouteForm(false)}
+              disabled={isSavingRoute}
               className="rounded-md p-1 text-[#6B665E] hover:bg-[#FAF6EE]"
               aria-label="Close route form"
             >
@@ -581,10 +659,13 @@ export function ManagementPage() {
               </button>
               <button
                 type="submit"
+                disabled={isSavingRoute}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#4B8580] px-4 py-2 text-xs font-medium text-white hover:bg-[#3B6B67]"
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>{editingRouteId ? 'Save Route' : 'Create Route'}</span>
+                <span>
+                  {isSavingRoute ? 'Saving...' : editingRouteId ? 'Save Route' : 'Create Route'}
+                </span>
               </button>
             </div>
           </form>
@@ -608,7 +689,17 @@ export function ManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE9DC]">
-                {buses.map((bus) => {
+                {buses.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={isAdmin ? 7 : 6}
+                      className="py-8 px-4 text-center text-sm text-[#6B665E]"
+                    >
+                      No buses are registered in the backend yet. Use Add Bus to create the first
+                      fleet record.
+                    </td>
+                  </tr>
+                ) : buses.map((bus) => {
                   const route = routeMap.get(bus.routeId);
                   const pct = calculateOccupancyPercent(bus.currentPassengers, bus.capacity);
                   const cat = getCrowdCategory(pct);
@@ -638,24 +729,29 @@ export function ManagementPage() {
                       {isAdmin && (
                         <td className="py-3 pl-4 text-right whitespace-nowrap">
                           {isDeleting ? (
-                            <div className="inline-flex items-center gap-1.5 text-xs">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  deleteBus(bus.id);
-                                  setConfirmDeleteBusId(null);
-                                }}
-                                className="rounded bg-[#C43B3B] px-2 py-1 text-white font-medium hover:bg-[#A62626]"
-                              >
-                                Delete
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteBusId(null)}
-                                className="rounded border border-[#DCD4C6] bg-white px-2 py-1 text-[#343434]"
-                              >
-                                Cancel
-                              </button>
+                            <div className="inline-flex max-w-64 flex-col items-end gap-1.5 text-xs">
+                              <span className="whitespace-normal text-right text-[#A62626]">
+                                Deleting this bus also deletes its associated historical records.
+                                Continue?
+                              </span>
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteBus(bus.id)}
+                                  disabled={deletingBusId === bus.id}
+                                  className="rounded bg-[#C43B3B] px-2 py-1 text-white font-medium hover:bg-[#A62626]"
+                                >
+                                  {deletingBusId === bus.id ? 'Deleting...' : 'Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteBusId(null)}
+                                  disabled={deletingBusId === bus.id}
+                                  className="rounded border border-[#DCD4C6] bg-white px-2 py-1 text-[#343434]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             <div className="inline-flex items-center gap-1.5">
@@ -701,7 +797,17 @@ export function ManagementPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE9DC]">
-                {routes.map((route) => {
+                {routes.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={isAdmin ? 6 : 5}
+                      className="py-8 px-4 text-center text-sm text-[#6B665E]"
+                    >
+                      No routes are registered in the backend yet. Use Add Route to create the
+                      first campus route.
+                    </td>
+                  </tr>
+                ) : routes.map((route) => {
                   const assignedCount = buses.filter((b) => b.routeId === route.id).length;
                   return (
                     <tr key={route.id} className="hover:bg-[#FAF6EE]/70">
@@ -725,14 +831,61 @@ export function ManagementPage() {
                       </td>
                       {isAdmin && (
                         <td className="py-3 pl-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openEditRouteForm(route)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#DCD4C6] bg-white px-2.5 py-1 text-xs font-medium text-[#4F4B45] hover:bg-[#FAF6EE]"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                            <span>Edit</span>
-                          </button>
+                          {confirmDeleteRouteId === route.id ? (
+                            <div className="inline-flex flex-col items-end gap-1.5 text-xs">
+                              <span className="max-w-56 whitespace-normal text-right text-[#A62626]">
+                                Confirm deletion of this route. Assigned buses must be removed first.
+                              </span>
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteRoute(route.id)}
+                                  disabled={deletingRouteId === route.id}
+                                  className="rounded bg-[#C43B3B] px-2 py-1 text-white font-medium hover:bg-[#A62626]"
+                                >
+                                  {deletingRouteId === route.id ? 'Deleting...' : 'Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteRouteId(null)}
+                                  disabled={deletingRouteId === route.id}
+                                  className="rounded border border-[#DCD4C6] bg-white px-2 py-1 text-[#343434]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openEditRouteForm(route)}
+                                className="inline-flex items-center gap-1 rounded-md border border-[#DCD4C6] bg-white px-2.5 py-1 text-xs font-medium text-[#4F4B45] hover:bg-[#FAF6EE]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteRouteId(route.id)}
+                                disabled={assignedCount > 0}
+                                title={
+                                  assignedCount > 0
+                                    ? 'Reassign or delete assigned buses before deleting this route.'
+                                    : `Delete route ${route.code}`
+                                }
+                                aria-label={`Delete ${route.name}`}
+                                className="rounded-md border border-[#EAB5B5] bg-[#FCE8E8] p-1.5 text-[#A62626] hover:bg-[#F9D5D5] disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
+                          {assignedCount > 0 && (
+                            <p className="mt-1 text-[11px] text-[#A62626]">
+                              Reassign or delete assigned buses first.
+                            </p>
+                          )}
                         </td>
                       )}
                     </tr>

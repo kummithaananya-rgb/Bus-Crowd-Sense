@@ -65,12 +65,12 @@ The project aims to reduce overcrowding, improve student convenience and make co
 
 | Component | Technology |
 |---|---|
-| Frontend | HTML5, CSS3, JavaScript |
+| Frontend | React, TypeScript, Vite, CSS |
 | Backend | Python, FastAPI |
-| Machine Learning | Pandas, Scikit-learn |
+| Machine Learning | Scikit-learn |
 | Database | MySQL |
 | Data Visualization | Chart.js |
-| Development Tools | VS Code, GitHub |
+| Development Tools | VS Code, Git, GitHub |
 
 ---
 
@@ -122,3 +122,42 @@ CrowdSense aims to provide a convenient and intelligent platform for college tra
 ### 📌 Note
 
 This project is initially developed as a demonstration prototype using sample data. Real-time passenger monitoring, GPS tracking and actual college transport integration are planned as future enhancements.
+
+## Frontend and Backend Setup
+
+The React, TypeScript, and Vite frontend runs from the repository root. The FastAPI backend is a
+separate service in [`backend/`](./backend), with its own dependencies and configuration.
+
+### Frontend
+
+Requirements: Node.js and npm. From the repository root:
+
+```powershell
+npm install
+npm run dev
+```
+
+The frontend uses `http://127.0.0.1:8000` as its default API URL. To override it, copy
+[`frontend.env.example`](./frontend.env.example) to `.env.local` in the repository root and set
+`VITE_API_BASE_URL`. Vite variables are included in browser code; never put passwords, API keys, or
+other secrets in frontend environment variables.
+
+### Backend
+
+The backend requires Python and MySQL. Follow [`backend/README.md`](./backend/README.md) for
+backend environment setup, database configuration, and starting the API. Backend dependencies are
+listed separately in [`backend/requirements.txt`](./backend/requirements.txt); backend settings
+belong in `backend/.env`, based on [`backend/.env.example`](./backend/.env.example), not in the
+frontend configuration.
+
+The Vite development server and backend CORS defaults use port 3000 and 8000, respectively.
+Predictions are simulated heuristics, passenger counts are stored values rather than live sensor
+measurements, and the Student/Admin switch is a demonstration view only—not authentication or
+authorization.
+
+## 🧪 Backend Testing
+
+Run these commands from the `backend/` directory with the Python virtual environment activated:
+
+```powershell
+python -m unittest discover -s tests -v

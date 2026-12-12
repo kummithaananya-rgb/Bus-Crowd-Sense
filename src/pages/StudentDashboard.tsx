@@ -289,27 +289,40 @@ export function StudentDashboard() {
           </div>
         </div>
 
+        {routes.length === 0 && (
+          <div className="rounded-lg border border-dashed border-[#D8D0C1] bg-[#FAF6EE] px-4 py-3 text-xs text-[#6B665E]">
+            No routes are registered in the backend yet. Route filtering will be available after
+            routes are added.
+          </div>
+        )}
+
         {/* Bus Cards / Table */}
         {enrichedBuses.length === 0 ? (
           <div className="rounded-lg border border-dashed border-[#D8D0C1] bg-[#FAF6EE] py-10 px-4 text-center space-y-2">
             <Filter className="h-6 w-6 text-[#7A746A] mx-auto" />
             <div className="text-sm font-medium text-[#343434]">
-              No buses match the selected filters
+              {buses.length === 0
+                ? 'No buses are registered in the backend yet'
+                : 'No buses match the selected filters'}
             </div>
             <p className="text-xs text-[#6B665E]">
-              Try clearing your search query or selecting All Routes.
+              {buses.length === 0
+                ? 'An administrator can add fleet buses from Fleet & Routes.'
+                : 'Try clearing your search query or selecting All Routes.'}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setRouteFilter('ALL');
-                setStatusFilter('ALL');
-              }}
-              className="mt-2 inline-flex items-center rounded-lg border border-[#D8D0C1] bg-white px-3 py-1.5 text-xs font-medium text-[#343434] hover:bg-[#EFE9DC]"
-            >
-              Reset Filters
-            </button>
+            {buses.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setRouteFilter('ALL');
+                  setStatusFilter('ALL');
+                }}
+                className="mt-2 inline-flex items-center rounded-lg border border-[#D8D0C1] bg-white px-3 py-1.5 text-xs font-medium text-[#343434] hover:bg-[#EFE9DC]"
+              >
+                Reset Filters
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

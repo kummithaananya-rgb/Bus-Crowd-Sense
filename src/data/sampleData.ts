@@ -275,19 +275,3 @@ function buildHistoricalRecords(): HistoricalRecord[] {
 }
 
 export const INITIAL_HISTORICAL_RECORDS: HistoricalRecord[] = buildHistoricalRecords();
-
-export interface HourlyDemandPoint {
-  hourLabel: string;
-  averageOccupancy: number;
-  passengerVolume: number;
-}
-
-export const SAMPLE_HOURLY_DEMAND: HourlyDemandPoint[] = [
-  { hourLabel: '07:00 AM', averageOccupancy: 64, passengerVolume: 185 },
-  { hourLabel: '07:30 AM', averageOccupancy: 84, passengerVolume: 262 },
-  { hourLabel: '08:00 AM', averageOccupancy: 78, passengerVolume: 244 },
-  { hourLabel: '08:30 AM', averageOccupancy: 52, passengerVolume: 148 },
-  { hourLabel: '12:30 PM', averageOccupancy: 38, passengerVolume: 96 },
-  { hourLabel: '04:30 PM', averageOccupancy: 81, passengerVolume: 251 },
-  { hourLabel: '05:15 PM', averageOccupancy: 74, passengerVolume: 228 },
-];

@@ -7,6 +7,7 @@ import { useTransport } from '../context/TransportContext';
 import { DEPARTURE_TIME_SLOTS } from '../data/sampleData';
 import { ensureChartsRegistered } from '../lib/chartSetup';
 import { transportApiClient } from '../services/apiClient';
+import { PredictionResult } from '../types/transport';
 import { getCrowdStyle } from '../utils/crowdUtils';
 
 ensureChartsRegistered();
@@ -21,8 +22,19 @@ export function CrowdPredictionPage() {
   );
 
   const [selectedBusId, setSelectedBusId] = useState<string>(buses[0]?.id ?? '');
-  const [travelDate, setTravelDate] = useState<string>('2026-12-07');
+  const [travelDate, setTravelDate] = useState<string>(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  });
   const [departureTime, setDepartureTime] = useState<string>('07:45 AM');
+  const [prediction, setPrediction] = useState<PredictionResult | null>(null);
+  const [predictionLoading, setPredictionLoading] = useState(false);
+  const [predictionError, setPredictionError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const selectedBusRouteId = buses.find((bus) => bus.id === selectedBusId)?.routeId;
 
   // Keep selectedBusId synced when route changes
   useEffect(() => {
@@ -33,6 +45,8 @@ export function CrowdPredictionPage() {
   }, [busesForRoute, selectedBusId]);
 
   const handleRouteChange = (nextRouteId: string) => {
+    setPrediction(null);
+    setPredictionError(null);
     setSelectedRouteId(nextRouteId);
     const firstBus = buses.find((b) => b.routeId === nextRouteId);
     if (firstBus) {
@@ -42,6 +56,8 @@ export function CrowdPredictionPage() {
   };
 
   const handleBusChange = (nextBusId: string) => {
+    setPrediction(null);
+    setPredictionError(null);
     setSelectedBusId(nextBusId);
     const bus = buses.find((b) => b.id === nextBusId);
     if (bus) {
@@ -49,20 +65,54 @@ export function CrowdPredictionPage() {
     }
   };
 
-  const prediction = useMemo(() => {
-    if (!selectedRouteId || !selectedBusId) return null;
-    return transportApiClient.runCrowdPrediction(
-      {
+  useEffect(() => {
+    if (
+      !selectedRouteId ||
+      !selectedBusId ||
+      selectedBusRouteId !== selectedRouteId
+    ) {
+      setPrediction(null);
+      setPredictionLoading(false);
+      setPredictionError(null);
+      return;
+    }
+
+    let isCurrentRequest = true;
+    setPrediction(null);
+    setPredictionError(null);
+    setPredictionLoading(true);
+
+    void transportApiClient
+      .runCrowdPrediction({
         routeId: selectedRouteId,
         busId: selectedBusId,
         travelDate,
         departureTime,
-      },
-      buses,
-      routes,
-      historicalRecords
-    );
-  }, [selectedRouteId, selectedBusId, travelDate, departureTime, buses, routes, historicalRecords]);
+      })
+      .then((result) => {
+        if (isCurrentRequest) setPrediction(result);
+      })
+      .catch((error: unknown) => {
+        if (!isCurrentRequest) return;
+        setPredictionError(
+          error instanceof Error ? error.message : 'Unable to load the crowd prediction.'
+        );
+      })
+      .finally(() => {
+        if (isCurrentRequest) setPredictionLoading(false);
+      });
+
+    return () => {
+      isCurrentRequest = false;
+    };
+  }, [
+    selectedRouteId,
+    selectedBusId,
+    selectedBusRouteId,
+    travelDate,
+    departureTime,
+    retryCount,
+  ]);
 
   const busHistory = useMemo(() => {
     return historicalRecords.filter((rec) => rec.busId === selectedBusId);
@@ -74,7 +124,13 @@ export function CrowdPredictionPage() {
     const predictedStyle = getCrowdStyle(prediction.predictedCategory);
 
     return {
-      labels: ['Current Occupancy', '7-Day Historical Avg', 'Predicted Occupancy'],
+      labels: [
+        'Current Occupancy',
+        prediction.factors.matchedSampleCount > 0
+          ? 'Matched Historical Baseline'
+          : 'Current-Load Baseline',
+        'Predicted Occupancy',
+      ],
       datasets: [
         {
           label: 'Occupancy (%)',
@@ -133,9 +189,9 @@ export function CrowdPredictionPage() {
       <div className="rounded-xl border border-[#EBD391] bg-[#FDF5DE] px-5 py-3.5 flex items-start gap-3 text-sm text-[#6E500A]">
         <Info className="h-4 w-4 shrink-0 mt-0.5 text-[#9A7010]" aria-hidden="true" />
         <div>
-          <span className="font-semibold">DEMO / SIMULATED DATA:</span> Predictions are generated
-          from a transparent heuristic model using 7-day sample historical records. Structured for
-          future integration with a Python FastAPI + Scikit-learn prediction endpoint.
+          <span className="font-semibold">SIMULATED PREDICTION:</span> The backend uses a
+          transparent heuristic based on stored passenger counts and historical records. This is
+          not a trained machine-learning model, and live sensors are not connected.
         </div>
       </div>
 
@@ -164,7 +220,9 @@ export function CrowdPredictionPage() {
               onChange={(e) => handleRouteChange(e.target.value)}
               className="w-full rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] px-3 py-2 text-sm text-[#343434] focus:border-[#4B8580] focus:bg-white focus:outline-none"
             >
-              {routes.map((route) => (
+              {routes.length === 0 ? (
+                <option value="">No routes available</option>
+              ) : routes.map((route) => (
                 <option key={route.id} value={route.id}>
                   {route.name}
                 </option>
@@ -185,7 +243,9 @@ export function CrowdPredictionPage() {
               onChange={(e) => handleBusChange(e.target.value)}
               className="w-full rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] px-3 py-2 text-sm text-[#343434] focus:border-[#4B8580] focus:bg-white focus:outline-none"
             >
-              {busesForRoute.length === 0 ? (
+              {buses.length === 0 ? (
+                <option value="">No buses registered</option>
+              ) : busesForRoute.length === 0 ? (
                 <option value="">No buses assigned to this route</option>
               ) : (
                 busesForRoute.map((bus) => (
@@ -213,7 +273,11 @@ export function CrowdPredictionPage() {
                 id="pred-date"
                 type="date"
                 value={travelDate}
-                onChange={(e) => setTravelDate(e.target.value)}
+                onChange={(e) => {
+                  setPrediction(null);
+                  setPredictionError(null);
+                  setTravelDate(e.target.value);
+                }}
                 className="w-full rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] pl-9 pr-3 py-2 text-sm text-[#343434] focus:border-[#4B8580] focus:bg-white focus:outline-none"
               />
             </div>
@@ -234,7 +298,11 @@ export function CrowdPredictionPage() {
               <select
                 id="pred-time"
                 value={departureTime}
-                onChange={(e) => setDepartureTime(e.target.value)}
+                onChange={(e) => {
+                  setPrediction(null);
+                  setPredictionError(null);
+                  setDepartureTime(e.target.value);
+                }}
                 className="w-full rounded-lg border border-[#DCD4C6] bg-[#FAF6EE] pl-9 pr-3 py-2 text-sm text-[#343434] focus:border-[#4B8580] focus:bg-white focus:outline-none"
               >
                 {DEPARTURE_TIME_SLOTS.map((slot) => (
@@ -248,7 +316,39 @@ export function CrowdPredictionPage() {
         </div>
       </section>
 
-      {!prediction || !chartData ? (
+      {predictionLoading ? (
+        <div
+          role="status"
+          className="rounded-xl border border-[#E4DDD0] bg-white p-10 text-center text-sm text-[#6B665E]"
+        >
+          Calculating crowd prediction...
+        </div>
+      ) : predictionError ? (
+        <section
+          role="alert"
+          className="rounded-xl border border-[#EAB5B5] bg-white p-6 space-y-3"
+        >
+          <h3 className="font-display text-base font-semibold text-[#A62626]">
+            Prediction unavailable
+          </h3>
+          <p className="text-sm text-[#5E5A53]">{predictionError}</p>
+          <button
+            type="button"
+            onClick={() => setRetryCount((count) => count + 1)}
+            className="rounded-lg bg-[#4B8580] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#3B6B67]"
+          >
+            Retry prediction
+          </button>
+        </section>
+      ) : routes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center text-sm text-[#6B665E]">
+          No routes are registered in the backend yet. Add a route before requesting a prediction.
+        </div>
+      ) : buses.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center text-sm text-[#6B665E]">
+          No buses are registered in the backend yet. Add a bus before requesting a prediction.
+        </div>
+      ) : !prediction || !chartData ? (
         <div className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center text-sm text-[#6B665E]">
           Select a route that has at least one assigned bus to run crowd prediction.
         </div>
@@ -330,7 +430,7 @@ export function CrowdPredictionPage() {
                     Current vs. Predicted Occupancy Comparison
                   </h3>
                   <p className="text-xs text-[#6B665E]">
-                    Simulated demo comparison across current load, 7-day baseline, and forecast
+                    Current stored load, backend-selected baseline, and heuristic forecast
                   </p>
                 </div>
                 <span className="text-xs font-medium text-[#6B665E]">DEMO DATA</span>
@@ -341,14 +441,15 @@ export function CrowdPredictionPage() {
             </div>
           </div>
 
-          {/* 7-Day Historical Reference Table */}
+          {/* Historical Reference Table */}
           <section className="rounded-xl border border-[#E4DDD0] bg-white p-5 space-y-3">
             <div>
               <h3 className="font-display text-base font-semibold text-[#343434]">
-                7-Day Sample Historical Records ({prediction.busNumber})
+                Historical Records ({prediction.busNumber})
               </h3>
               <p className="text-xs text-[#6B665E]">
-                Simulated past passenger counts informing the transparent prediction heuristic
+                The backend prefers same-weekday history when available; the baseline is not
+                necessarily a seven-day average.
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -363,23 +464,36 @@ export function CrowdPredictionPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFE9DC]">
-                  {busHistory.map((rec) => (
-                    <tr key={rec.id} className="hover:bg-[#FAF6EE]/70">
-                      <td className="py-2.5 pr-4 font-mono text-xs text-[#343434] tabular-nums">
-                        {rec.date}
-                      </td>
-                      <td className="py-2.5 px-4 text-[#4F4B45]">{rec.dayOfWeek}</td>
-                      <td className="py-2.5 px-4 text-[#4F4B45] tabular-nums">
-                        {rec.departureTime}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
-                        {rec.passengerCount} / {rec.capacity}
-                      </td>
-                      <td className="py-2.5 pl-4 text-right font-mono text-xs font-medium tabular-nums">
-                        {rec.occupancyPercent}%
+                  {busHistory.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-6 px-4 text-center text-xs text-[#6B665E]"
+                      >
+                        {prediction.factors.matchedSampleCount > 0
+                          ? `No bus-specific history is stored. The backend matched ${prediction.factors.matchedSampleCount} historical record${prediction.factors.matchedSampleCount === 1 ? '' : 's'} for this prediction.`
+                          : 'No historical records are available for this bus or route. The prediction uses a current-load fallback.'}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    busHistory.map((rec) => (
+                      <tr key={rec.id} className="hover:bg-[#FAF6EE]/70">
+                        <td className="py-2.5 pr-4 font-mono text-xs text-[#343434] tabular-nums">
+                          {rec.date}
+                        </td>
+                        <td className="py-2.5 px-4 text-[#4F4B45]">{rec.dayOfWeek}</td>
+                        <td className="py-2.5 px-4 text-[#4F4B45] tabular-nums">
+                          {rec.departureTime}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
+                          {rec.passengerCount} / {rec.capacity}
+                        </td>
+                        <td className="py-2.5 pl-4 text-right font-mono text-xs font-medium tabular-nums">
+                          {rec.occupancyPercent}%
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

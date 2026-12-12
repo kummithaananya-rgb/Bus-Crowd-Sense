@@ -21,6 +21,7 @@ export function BusMonitorPage() {
   const [selectedCategory, setSelectedCategory] = useState<CrowdCategory | 'ALL'>('ALL');
   const [draftCounts, setDraftCounts] = useState<Record<string, string>>({});
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  const [pendingBusIds, setPendingBusIds] = useState<string[]>([]);
 
   const routeMap = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
 
@@ -41,6 +42,26 @@ export function BusMonitorPage() {
     });
   }, [buses, routeMap, searchQuery, selectedRoute, selectedCategory]);
 
+  const submitPassengerCount = async (busId: string, count: number) => {
+    setValidationErrors((prev) => {
+      const copy = { ...prev };
+      delete copy[busId];
+      return copy;
+    });
+    setPendingBusIds((prev) => [...prev, busId]);
+    try {
+      await updatePassengerCount(busId, count);
+      setDraftCounts((prev) => ({ ...prev, [busId]: String(count) }));
+    } catch (error) {
+      setValidationErrors((prev) => ({
+        ...prev,
+        [busId]: error instanceof Error ? error.message : 'Unable to update passenger count.',
+      }));
+    } finally {
+      setPendingBusIds((prev) => prev.filter((id) => id !== busId));
+    }
+  };
+
   const handleStepChange = (busId: string, current: number, capacity: number, delta: number) => {
     const next = current + delta;
     if (next < 0) {
@@ -57,13 +78,7 @@ export function BusMonitorPage() {
       }));
       return;
     }
-    setValidationErrors((prev) => {
-      const copy = { ...prev };
-      delete copy[busId];
-      return copy;
-    });
-    setDraftCounts((prev) => ({ ...prev, [busId]: String(next) }));
-    updatePassengerCount(busId, next);
+    void submitPassengerCount(busId, next);
   };
 
   const handleManualSubmit = (busId: string, capacity: number) => {
@@ -92,12 +107,7 @@ export function BusMonitorPage() {
       return;
     }
 
-    setValidationErrors((prev) => {
-      const copy = { ...prev };
-      delete copy[busId];
-      return copy;
-    });
-    updatePassengerCount(busId, parsed);
+    void submitPassengerCount(busId, parsed);
   };
 
   return (
@@ -182,14 +192,26 @@ export function BusMonitorPage() {
             </select>
           </div>
         </div>
+        {routes.length === 0 && (
+          <p className="mt-3 text-xs text-[#6B665E]">
+            No routes are registered in the backend yet. Buses cannot be associated with a route
+            until one is added.
+          </p>
+        )}
       </section>
 
       {/* Bus Cards Grid */}
       {filteredBuses.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center space-y-2">
-          <div className="text-sm font-semibold text-[#343434]">No buses match your criteria</div>
+          <div className="text-sm font-semibold text-[#343434]">
+            {buses.length === 0
+              ? 'No buses are registered in the backend yet'
+              : 'No buses match your criteria'}
+          </div>
           <p className="text-xs text-[#6B665E]">
-            Clear filters to inspect the full fleet.
+            {buses.length === 0
+              ? 'An administrator can add fleet buses from Fleet & Routes.'
+              : 'Clear filters to inspect the full fleet.'}
           </p>
         </div>
       ) : (
@@ -201,6 +223,7 @@ export function BusMonitorPage() {
             const seatsFree = Math.max(0, bus.capacity - bus.currentPassengers);
             const draftVal = draftCounts[bus.id] ?? String(bus.currentPassengers);
             const errorMsg = validationErrors[bus.id];
+            const isUpdating = pendingBusIds.includes(bus.id);
 
             return (
               <article
@@ -259,6 +282,7 @@ export function BusMonitorPage() {
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
+                          disabled={isUpdating}
                           onClick={() =>
                             handleStepChange(bus.id, bus.currentPassengers, bus.capacity, -5)
                           }
@@ -269,6 +293,7 @@ export function BusMonitorPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={isUpdating}
                           onClick={() =>
                             handleStepChange(bus.id, bus.currentPassengers, bus.capacity, -1)
                           }
@@ -279,6 +304,7 @@ export function BusMonitorPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={isUpdating}
                           onClick={() =>
                             handleStepChange(bus.id, bus.currentPassengers, bus.capacity, 1)
                           }
@@ -289,6 +315,7 @@ export function BusMonitorPage() {
                         </button>
                         <button
                           type="button"
+                          disabled={isUpdating}
                           onClick={() =>
                             handleStepChange(bus.id, bus.currentPassengers, bus.capacity, 5)
                           }
@@ -306,6 +333,7 @@ export function BusMonitorPage() {
                         min={0}
                         max={bus.capacity}
                         value={draftVal}
+                        disabled={isUpdating}
                         onChange={(e) =>
                           setDraftCounts((prev) => ({ ...prev, [bus.id]: e.target.value }))
                         }
@@ -314,10 +342,11 @@ export function BusMonitorPage() {
                       />
                       <button
                         type="button"
+                        disabled={isUpdating}
                         onClick={() => handleManualSubmit(bus.id, bus.capacity)}
                         className="rounded-lg bg-[#4B8580] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#3B6B67] transition-colors whitespace-nowrap"
                       >
-                        Apply
+                        {isUpdating ? 'Updating...' : 'Apply'}
                       </button>
                     </div>
 

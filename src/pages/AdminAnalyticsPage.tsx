@@ -1,81 +1,59 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Bar, Line } from 'react-chartjs-2';
 import { CrowdStatusBadge } from '../components/CrowdStatusBadge';
 import { OccupancyBar } from '../components/OccupancyBar';
 import { useTransport } from '../context/TransportContext';
-import { SAMPLE_HOURLY_DEMAND } from '../data/sampleData';
 import { ensureChartsRegistered } from '../lib/chartSetup';
+import { transportApiClient } from '../services/apiClient';
+import { AnalyticsSummary } from '../types/transport';
 import { calculateOccupancyPercent, getCrowdCategory, getCrowdStyle } from '../utils/crowdUtils';
 
 ensureChartsRegistered();
 
 export function AdminAnalyticsPage() {
-  const { buses, routes, historicalRecords } = useTransport();
+  const { buses, routes } = useTransport();
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
+  const [analyticsError, setAnalyticsError] = useState<string | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [retryCount, setRetryCount] = useState(0);
 
   const routeMap = useMemo(() => new Map(routes.map((r) => [r.id, r])), [routes]);
 
-  const analytics = useMemo(() => {
-    const totalBuses = buses.length;
-    const totalPassengers = buses.reduce((s, b) => s + b.currentPassengers, 0);
-    const totalCapacity = buses.reduce((s, b) => s + b.capacity, 0);
-    const averageOccupancy =
-      totalCapacity > 0 ? Math.round((totalPassengers / totalCapacity) * 100) : 0;
+  useEffect(() => {
+    let active = true;
+    setAnalytics(null);
+    setAnalyticsError(null);
+    setAnalyticsLoading(true);
 
-    // Route-level aggregation
-    const routeStats = routes.map((route) => {
-      const assigned = buses.filter((b) => b.routeId === route.id);
-      const pax = assigned.reduce((s, b) => s + b.currentPassengers, 0);
-      const cap = assigned.reduce((s, b) => s + b.capacity, 0);
-      const avgPct = cap > 0 ? Math.round((pax / cap) * 100) : 0;
-      return {
-        route,
-        busCount: assigned.length,
-        passengers: pax,
-        capacity: cap,
-        avgPct,
-      };
-    });
+    transportApiClient
+      .getAnalytics()
+      .then((response) => {
+        if (active) setAnalytics(response);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setAnalyticsError(
+          error instanceof Error ? error.message : 'Unable to load analytics from the backend.'
+        );
+      })
+      .finally(() => {
+        if (active) setAnalyticsLoading(false);
+      });
 
-    const sortedByCrowd = [...routeStats].sort((a, b) => b.avgPct - a.avgPct);
-    const mostCrowdedRoute = sortedByCrowd[0];
-
-    // Peak travel hours from sample hourly demand
-    const peakHour = [...SAMPLE_HOURLY_DEMAND].sort(
-      (a, b) => b.averageOccupancy - a.averageOccupancy
-    )[0];
-
-    // Weekly trend grouped by date
-    const byDate = new Map<string, { day: string; totalPax: number; totalCap: number }>();
-    historicalRecords.forEach((rec) => {
-      const entry = byDate.get(rec.date) ?? {
-        day: rec.dayOfWeek.slice(0, 3),
-        totalPax: 0,
-        totalCap: 0,
-      };
-      entry.totalPax += rec.passengerCount;
-      entry.totalCap += rec.capacity;
-      byDate.set(rec.date, entry);
-    });
-
-    const weeklyTrend = Array.from(byDate.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([, val]) => ({
-        label: val.day,
-        passengers: val.totalPax,
-        occupancy: val.totalCap > 0 ? Math.round((val.totalPax / val.totalCap) * 100) : 0,
-      }));
-
-    return {
-      totalBuses,
-      totalPassengers,
-      totalCapacity,
-      averageOccupancy,
-      mostCrowdedRoute,
-      peakHour,
-      routeStats,
-      weeklyTrend,
+    return () => {
+      active = false;
     };
-  }, [buses, routes, historicalRecords]);
+  }, [retryCount]);
+
+  const mostCrowdedRoute = analytics?.routeStats.reduce(
+    (mostCrowded, route) =>
+      route.averageOccupancy > mostCrowded.averageOccupancy ? route : mostCrowded,
+    analytics.routeStats[0]
+  );
+  const peakHour = analytics?.hourlyDemand.reduce(
+    (peak, hour) => (hour.averageOccupancy > peak.averageOccupancy ? hour : peak),
+    analytics.hourlyDemand[0]
+  );
 
   // Chart 1: Occupancy by Bus
   const busOccupancyChart = useMemo(() => {
@@ -98,27 +76,29 @@ export function AdminAnalyticsPage() {
   // Chart 2: Crowd Levels by Route
   const routeCrowdChart = useMemo(() => {
     return {
-      labels: analytics.routeStats.map((r) => r.route.name.replace('College – ', '')),
+      labels: (analytics?.routeStats ?? []).map((route) =>
+        route.routeName.replace('College – ', '')
+      ),
       datasets: [
         {
           label: 'Average Occupancy (%)',
-          data: analytics.routeStats.map((r) => r.avgPct),
+          data: (analytics?.routeStats ?? []).map((route) => route.averageOccupancy),
           backgroundColor: '#4B8580',
           borderRadius: 5,
           barThickness: 26,
         },
       ],
     };
-  }, [analytics.routeStats]);
+  }, [analytics?.routeStats]);
 
   // Chart 3: Weekly Passenger Trends
   const weeklyTrendChart = useMemo(() => {
     return {
-      labels: analytics.weeklyTrend.map((d) => d.label),
+      labels: (analytics?.weeklyTrend ?? []).map((point) => point.label),
       datasets: [
         {
           label: 'Total Daily Passengers',
-          data: analytics.weeklyTrend.map((d) => d.passengers),
+          data: (analytics?.weeklyTrend ?? []).map((point) => point.passengers),
           borderColor: '#4B8580',
           backgroundColor: 'rgba(75, 133, 128, 0.14)',
           fill: true,
@@ -128,24 +108,24 @@ export function AdminAnalyticsPage() {
         },
       ],
     };
-  }, [analytics.weeklyTrend]);
+  }, [analytics?.weeklyTrend]);
 
   // Chart 4: Peak Travel Hours
   const peakHoursChart = useMemo(() => {
     return {
-      labels: SAMPLE_HOURLY_DEMAND.map((h) => h.hourLabel),
+      labels: (analytics?.hourlyDemand ?? []).map((hour) => hour.hourLabel),
       datasets: [
         {
           label: 'Average Occupancy (%)',
-          data: SAMPLE_HOURLY_DEMAND.map((h) => h.averageOccupancy),
-          backgroundColor: SAMPLE_HOURLY_DEMAND.map((h) =>
-            h.averageOccupancy >= 75 ? '#C66A48' : '#E4BB53'
+          data: (analytics?.hourlyDemand ?? []).map((hour) => hour.averageOccupancy),
+          backgroundColor: (analytics?.hourlyDemand ?? []).map((hour) =>
+            hour.averageOccupancy >= 75 ? '#C66A48' : '#E4BB53'
           ),
           borderRadius: 5,
         },
       ],
     };
-  }, []);
+  }, [analytics?.hourlyDemand]);
 
   const percentageScaleOptions = useMemo(
     () => ({
@@ -181,8 +161,41 @@ export function AdminAnalyticsPage() {
     []
   );
 
+  if (analyticsLoading) {
+    return (
+      <div
+        className="rounded-xl border border-[#E4DDD0] bg-white p-6 text-sm text-[#6B665E]"
+        role="status"
+      >
+        Loading analytics from the backend...
+      </div>
+    );
+  }
+
+  if (analyticsError || !analytics) {
+    return (
+      <div className="rounded-xl border border-[#E4DDD0] bg-white p-6">
+        <p className="text-sm text-[#A34032]" role="alert">
+          {analyticsError ?? 'Analytics data is unavailable.'}
+        </p>
+        <button
+          type="button"
+          onClick={() => setRetryCount((count) => count + 1)}
+          className="mt-4 rounded-lg bg-[#4B8580] px-4 py-2 text-sm font-semibold text-white hover:bg-[#3D706C]"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
+      <p className="rounded-xl border border-[#E4DDD0] bg-white px-4 py-3 text-xs text-[#6B665E]">
+        Passenger counts reflect stored backend fleet values and are not confirmed live sensor
+        measurements. Trends use stored historical records and may include seeded sample data.
+      </p>
+
       {/* Top KPI Summary */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="rounded-xl border border-[#E4DDD0] bg-white p-4">
@@ -190,7 +203,7 @@ export function AdminAnalyticsPage() {
           <div className="mt-2 font-display text-2xl font-bold text-[#343434] tabular-nums">
             {analytics.totalBuses}
           </div>
-          <div className="mt-1 text-xs text-[#7A746A]">Active campus vehicles</div>
+          <div className="mt-1 text-xs text-[#7A746A]">Buses stored in the backend</div>
         </div>
 
         <div className="rounded-xl border border-[#E4DDD0] bg-white p-4">
@@ -214,20 +227,20 @@ export function AdminAnalyticsPage() {
         <div className="rounded-xl border border-[#E4DDD0] bg-white p-4">
           <div className="text-xs font-medium text-[#6B665E]">Most Crowded Route</div>
           <div className="mt-2 font-display text-base font-bold text-[#C66A48] truncate">
-            {analytics.mostCrowdedRoute?.route.name ?? 'N/A'}
+            {mostCrowdedRoute?.routeName ?? 'No route data'}
           </div>
           <div className="mt-1 text-xs text-[#7A746A] font-mono tabular-nums">
-            {analytics.mostCrowdedRoute?.avgPct ?? 0}% avg load
+            {mostCrowdedRoute ? `${mostCrowdedRoute.averageOccupancy}% avg load` : '—'}
           </div>
         </div>
 
         <div className="rounded-xl border border-[#E4DDD0] bg-white p-4">
           <div className="text-xs font-medium text-[#6B665E]">Peak Travel Hour</div>
           <div className="mt-2 font-display text-xl font-bold text-[#343434] tabular-nums">
-            {analytics.peakHour.hourLabel}
+            {peakHour?.hourLabel ?? 'No hourly data'}
           </div>
           <div className="mt-1 text-xs text-[#7A746A] font-mono tabular-nums">
-            {analytics.peakHour.averageOccupancy}% peak load
+            {peakHour ? `${peakHour.averageOccupancy}% peak load` : '—'}
           </div>
         </div>
       </section>
@@ -244,7 +257,13 @@ export function AdminAnalyticsPage() {
             </p>
           </div>
           <div className="h-64">
-            <Bar data={busOccupancyChart} options={percentageScaleOptions} />
+            {buses.length > 0 ? (
+              <Bar data={busOccupancyChart} options={percentageScaleOptions} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-[#7A746A]">
+                No bus records are available for this chart.
+              </div>
+            )}
           </div>
         </div>
 
@@ -258,21 +277,33 @@ export function AdminAnalyticsPage() {
             </p>
           </div>
           <div className="h-64">
-            <Bar data={routeCrowdChart} options={percentageScaleOptions} />
+            {analytics.routeStats.length > 0 ? (
+              <Bar data={routeCrowdChart} options={percentageScaleOptions} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-[#7A746A]">
+                No route statistics available.
+              </div>
+            )}
           </div>
         </div>
 
         <div className="rounded-xl border border-[#E4DDD0] bg-white p-5 space-y-3">
           <div>
             <h3 className="font-display text-base font-semibold text-[#343434]">
-              Weekly Passenger Trends (7-Day Sample)
+              Historical Passenger Trends
             </h3>
             <p className="text-xs text-[#6B665E]">
-              Total passenger volume Monday through Sunday
+              Daily passenger volume from stored historical records
             </p>
           </div>
           <div className="h-64">
-            <Line data={weeklyTrendChart} options={lineOptions} />
+            {analytics.weeklyTrend.length > 0 ? (
+              <Line data={weeklyTrendChart} options={lineOptions} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-[#7A746A]">
+                No historical records available.
+              </div>
+            )}
           </div>
         </div>
 
@@ -282,11 +313,17 @@ export function AdminAnalyticsPage() {
               Peak Travel Hours
             </h3>
             <p className="text-xs text-[#6B665E]">
-              Morning arrival and afternoon return demand distribution
+              Recorded departure-time groups from stored historical records
             </p>
           </div>
           <div className="h-64">
-            <Bar data={peakHoursChart} options={percentageScaleOptions} />
+            {analytics.hourlyDemand.length > 0 ? (
+              <Bar data={peakHoursChart} options={percentageScaleOptions} />
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-[#7A746A]">
+                No hourly historical records available.
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -299,7 +336,7 @@ export function AdminAnalyticsPage() {
               Bus Utilization Statistics
             </h3>
             <p className="text-xs text-[#6B665E]">
-              Detailed capacity utilization and seat availability per fleet unit (Demo Data)
+              Stored backend fleet values; passenger counts are not confirmed live sensor measurements
             </p>
           </div>
         </div>
@@ -318,7 +355,13 @@ export function AdminAnalyticsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EFE9DC]">
-              {buses.map((bus) => {
+              {buses.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 px-4 text-center text-sm text-[#6B665E]">
+                    No bus records are available for utilization statistics.
+                  </td>
+                </tr>
+              ) : buses.map((bus) => {
                 const route = routeMap.get(bus.routeId);
                 const pct = calculateOccupancyPercent(bus.currentPassengers, bus.capacity);
                 const cat = getCrowdCategory(pct);
