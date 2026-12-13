@@ -33,7 +33,7 @@ export interface BusInfo {
   capacity: number;
   driverName: string;
   vehicleRegistration: string;
-  notes?: string;
+  notes?: string | null;
 }
 
 export interface HistoricalRecord {
@@ -48,6 +48,38 @@ export interface HistoricalRecord {
   passengerCount: number;
   capacity: number;
   occupancyPercent: number;
+}
+
+export interface AnalyticsRouteStat {
+  routeId: string;
+  routeName: string;
+  busCount: number;
+  passengers: number;
+  capacity: number;
+  averageOccupancy: number;
+}
+
+export interface AnalyticsWeeklyTrendPoint {
+  date: string;
+  label: string;
+  passengers: number;
+  occupancy: number;
+}
+
+export interface AnalyticsHourlyDemandPoint {
+  hourLabel: string;
+  averageOccupancy: number;
+  passengerVolume: number;
+}
+
+export interface AnalyticsSummary {
+  totalBuses: number;
+  totalPassengers: number;
+  totalCapacity: number;
+  averageOccupancy: number;
+  routeStats: AnalyticsRouteStat[];
+  weeklyTrend: AnalyticsWeeklyTrendPoint[];
+  hourlyDemand: AnalyticsHourlyDemandPoint[];
 }
 
 export interface PredictionRequest {
@@ -111,7 +143,7 @@ export interface TransportAlert {
   busNumber: string;
   routeName: string;
   occupancyPercent: number;
-  alternativeBusNumber?: string;
+  alternativeBusNumber?: string | null;
   timestamp: string;
   read: boolean;
 }

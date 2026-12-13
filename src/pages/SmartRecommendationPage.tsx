@@ -7,6 +7,7 @@ import { useTransport } from '../context/TransportContext';
 import { DEPARTURE_TIME_SLOTS } from '../data/sampleData';
 import { ensureChartsRegistered } from '../lib/chartSetup';
 import { transportApiClient } from '../services/apiClient';
+import { RecommendationCandidate } from '../types/transport';
 import { getCrowdStyle } from '../utils/crowdUtils';
 
 ensureChartsRegistered();
@@ -15,7 +16,6 @@ export function SmartRecommendationPage() {
   const {
     buses,
     routes,
-    historicalRecords,
     selectedRouteFilterForRecommendation,
   } = useTransport();
 
@@ -23,7 +23,17 @@ export function SmartRecommendationPage() {
     selectedRouteFilterForRecommendation ?? routes[0]?.id ?? ''
   );
   const [departureTime, setDepartureTime] = useState<string>('07:45 AM');
-  const [travelDate, setTravelDate] = useState<string>('2026-12-07');
+  const [travelDate, setTravelDate] = useState<string>(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  });
+  const [candidates, setCandidates] = useState<RecommendationCandidate[]>([]);
+  const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+  const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (selectedRouteFilterForRecommendation) {
@@ -40,17 +50,38 @@ export function SmartRecommendationPage() {
     [routes, selectedRouteId]
   );
 
-  const candidates = useMemo(() => {
-    if (!selectedRouteId) return [];
-    return transportApiClient.getSmartRecommendations(
-      selectedRouteId,
-      departureTime,
-      travelDate,
-      buses,
-      routes,
-      historicalRecords
-    );
-  }, [selectedRouteId, departureTime, travelDate, buses, routes, historicalRecords]);
+  useEffect(() => {
+    if (!selectedRouteId) {
+      setCandidates([]);
+      setRecommendationsLoading(false);
+      setRecommendationsError(null);
+      return;
+    }
+
+    let isCurrentRequest = true;
+    setCandidates([]);
+    setRecommendationsError(null);
+    setRecommendationsLoading(true);
+
+    void transportApiClient
+      .getSmartRecommendations(selectedRouteId, departureTime, travelDate)
+      .then((result) => {
+        if (isCurrentRequest) setCandidates(result);
+      })
+      .catch((error: unknown) => {
+        if (!isCurrentRequest) return;
+        setRecommendationsError(
+          error instanceof Error ? error.message : 'Unable to load smart recommendations.'
+        );
+      })
+      .finally(() => {
+        if (isCurrentRequest) setRecommendationsLoading(false);
+      });
+
+    return () => {
+      isCurrentRequest = false;
+    };
+  }, [selectedRouteId, departureTime, travelDate, retryCount]);
 
   const recommended = useMemo(
     () => candidates.find((c) => c.isRecommended) ?? null,
@@ -219,32 +250,88 @@ export function SmartRecommendationPage() {
         )}
       </section>
 
-      {/* Empty State if no buses match the time window */}
-      {candidates.length === 0 ? (
+      {recommendationsLoading ? (
+        <div
+          role="status"
+          className="rounded-xl border border-[#E4DDD0] bg-white p-10 text-center text-sm text-[#6B665E]"
+        >
+          Finding compatible buses and preparing recommendations...
+        </div>
+      ) : recommendationsError ? (
+        <section
+          role="alert"
+          className="rounded-xl border border-[#EAB5B5] bg-white p-6 space-y-3"
+        >
+          <h3 className="font-display text-base font-semibold text-[#A62626]">
+            Recommendations unavailable
+          </h3>
+          <p className="text-sm text-[#5E5A53]">{recommendationsError}</p>
+          <button
+            type="button"
+            onClick={() => setRetryCount((count) => count + 1)}
+            className="rounded-lg bg-[#4B8580] px-3.5 py-2 text-sm font-medium text-white hover:bg-[#3B6B67]"
+          >
+            Retry recommendations
+          </button>
+        </section>
+      ) : routes.length === 0 ? (
+        <section className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center space-y-2">
+          <Compass className="h-7 w-7 text-[#4B8580] mx-auto" />
+          <h3 className="font-display text-base font-semibold text-[#343434]">
+            No routes are available
+          </h3>
+          <p className="text-xs text-[#6B665E]">
+            Routes must be added to the backend before buses can be compared.
+          </p>
+        </section>
+      ) : buses.length === 0 ? (
+        <section className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center space-y-2">
+          <Compass className="h-7 w-7 text-[#4B8580] mx-auto" />
+          <h3 className="font-display text-base font-semibold text-[#343434]">
+            No buses are available
+          </h3>
+          <p className="text-xs text-[#6B665E]">
+            The backend has no fleet departures to compare yet.
+          </p>
+        </section>
+      ) : !selectedRoute ? (
+        <section className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center text-sm text-[#6B665E]">
+          This route is no longer available. Select another route to continue.
+        </section>
+      ) : routeBusTimes.length === 0 ? (
+        <section className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center space-y-2">
+          <Compass className="h-7 w-7 text-[#4B8580] mx-auto" />
+          <h3 className="font-display text-base font-semibold text-[#343434]">
+            No departures are registered for {selectedRoute.name}
+          </h3>
+          <p className="text-xs text-[#6B665E]">
+            Add buses with scheduled departure times for this route before requesting a comparison.
+          </p>
+        </section>
+      ) : candidates.length === 0 ? (
+        /* Empty State if no buses match the time window */
         <section className="rounded-xl border border-dashed border-[#D8D0C1] bg-white p-10 text-center space-y-3">
           <Compass className="h-7 w-7 text-[#4B8580] mx-auto" />
           <h3 className="font-display text-base font-semibold text-[#343434]">
-            No buses depart near {departureTime} on {selectedRoute?.name}
+            No buses depart near {departureTime} on {selectedRoute.name}
           </h3>
           <p className="text-xs text-[#6B665E] max-w-md mx-auto">
             Smart Recommendation only compares buses serving compatible routes and departure windows
             (within ±45 minutes).
           </p>
-          {routeBusTimes.length > 0 && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-              <span className="text-xs text-[#6B665E]">Available departures for this route:</span>
-              {routeBusTimes.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setDepartureTime(t)}
-                  className="rounded-md border border-[#4B8580]/40 bg-[#4B8580]/10 px-3 py-1 text-xs font-medium text-[#2F5E5A] hover:bg-[#4B8580]/20"
-                >
-                  Use {t}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            <span className="text-xs text-[#6B665E]">Available departures for this route:</span>
+            {routeBusTimes.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setDepartureTime(t)}
+                className="rounded-md border border-[#4B8580]/40 bg-[#4B8580]/10 px-3 py-1 text-xs font-medium text-[#2F5E5A] hover:bg-[#4B8580]/20"
+              >
+                Use {t}
+              </button>
+            ))}
+          </div>
         </section>
       ) : (
         <>
